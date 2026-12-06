@@ -112,7 +112,7 @@ const CARD =
 
 export default function IncomePage() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"week" | "month" | "range">("week");
+  const [mode, setMode] = useState<"week" | "month" | "range">("month");
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const currentWeekStart = weekStartDate(new Date());
   const currentWeekEnd = addDaysToDate(currentWeekStart, 6);
