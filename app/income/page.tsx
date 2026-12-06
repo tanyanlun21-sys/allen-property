@@ -69,6 +69,15 @@ function ymd(d: Date) {
 function monthKey(d: Date) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 }
+function addDaysToDate(date: string, days: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  return ymd(new Date(y, m - 1, d + days));
+}
+function weekStartDate(date: Date) {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return ymd(monday);
+}
 function monthStartDate(ym: string) {
   const [y, m] = ym.split("-").map(Number);
   return ymd(new Date(y, m - 1, 1));
@@ -103,8 +112,10 @@ const CARD =
 
 export default function IncomePage() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [mode, setMode] = useState<"month" | "range">("month");
+  const [mode, setMode] = useState<"week" | "month" | "range">("week");
   const [month, setMonth] = useState(() => monthKey(new Date()));
+  const currentWeekStart = weekStartDate(new Date());
+  const currentWeekEnd = addDaysToDate(currentWeekStart, 6);
   const [fromDate, setFromDate] = useState(() => {
     const now = new Date();
     return ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30));
@@ -146,7 +157,10 @@ export default function IncomePage() {
     let from = "";
     let toExclusive = "";
 
-    if (mode === "month") {
+    if (mode === "week") {
+      from = currentWeekStart;
+      toExclusive = addDaysToDate(currentWeekStart, 7);
+    } else if (mode === "month") {
       from = monthStartDate(month);
       toExclusive = nextMonthStartDate(month);
     } else {
@@ -162,7 +176,7 @@ export default function IncomePage() {
         return date >= from && date < toExclusive;
       })
       .sort((a, b) => effectiveDealDate(b).localeCompare(effectiveDealDate(a)));
-  }, [deals, fromDate, mode, month, toDate]);
+  }, [currentWeekStart, deals, fromDate, mode, month, toDate]);
 
   const load = async () => {
     if (!userId) return;
@@ -261,9 +275,10 @@ export default function IncomePage() {
   }, [filteredDeals]);
 
   const rangeLabel = useMemo(() => {
+    if (mode === "week") return `Week: ${currentWeekStart} -> ${currentWeekEnd}`;
     if (mode === "month") return `Month: ${month}`;
     return `Range: ${fromDate} -> ${toDate}`;
-  }, [mode, month, fromDate, toDate]);
+  }, [currentWeekEnd, currentWeekStart, mode, month, fromDate, toDate]);
 
   const saveNewDeal = async () => {
     if (!userId) return;
@@ -406,6 +421,17 @@ export default function IncomePage() {
               </button>
               <button
                 type="button"
+                onClick={() => setMode("week")}
+                className={`rounded-lg px-3 py-2 text-sm border transition ${
+                  mode === "week"
+                    ? "bg-[#D4AF37] text-black border-[#D4AF37]"
+                    : "bg-[#0E0E0E] text-[#FFD36A] border-[#D4AF37]/25 hover:border-[#D4AF37]/60"
+                }`}
+              >
+                Week
+              </button>
+              <button
+                type="button"
                 onClick={() => setMode("range")}
                 className={`rounded-lg px-3 py-2 text-sm border transition ${
                   mode === "range"
@@ -427,6 +453,13 @@ export default function IncomePage() {
                 onChange={(e) => setMonth(e.target.value)}
                 className="w-full rounded-lg bg-[#0E0E0E] border border-[#D4AF37]/25 px-3 py-2 text-sm outline-none focus:border-[#D4AF37]/60"
               />
+            </div>
+          ) : mode === "week" ? (
+            <div className={`${CARD} p-4`}>
+              <div className="text-xs text-zinc-400 mb-2">Week</div>
+              <div className="rounded-lg bg-[#0E0E0E] border border-[#D4AF37]/25 px-3 py-2 text-sm text-zinc-200">
+                {currentWeekStart} to {currentWeekEnd}
+              </div>
             </div>
           ) : (
             <div className={`${CARD} p-4 md:col-span-2`}>
