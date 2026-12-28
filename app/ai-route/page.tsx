@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { distanceMeters, parsePoint, NEARBY_RADIUS_METERS, type Point, type NearbyUnit } from "@/lib/nearby";
 import { buildTenantText } from "@/lib/tenantTemplate";
 import { rm } from "@/lib/money";
+import { bedroomLabel } from "@/lib/listingOptions";
 
 type Listing = {
   id: string; condo_name: string; area: string | null; type: string; status: string;
@@ -201,8 +202,12 @@ export default function AiRoutePage() {
         {point && !options.length && <p className="text-sm text-zinc-400">暂无符合条件的记录。可查询地图、补充附近房源，或放宽筛选。</p>}
         {options.map(x => <article key={x.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-4">
           <div>
-            <h3 className="font-semibold">{x.name}</h3>
-            <p className="text-sm text-zinc-300">{x.price != null ? rm(x.price) : "租金待确认"} · {x.bedrooms != null ? x.bedrooms + " 房" : "房数待确认"} · {Math.round(x.distance)} m</p>
+            <h3 className="font-semibold">{x.listing
+              ? <Link className="text-cyan-300 underline-offset-4 hover:underline" href={"/listings/" + encodeURIComponent(x.listing.id)}>{x.name}</Link>
+              : x.name}</h3>
+            <p className="text-sm text-zinc-300">{x.price != null ? rm(x.price) : "租金待确认"} · {x.bedrooms != null
+              ? bedroomLabel(x.bedrooms) === "Studio" ? "Studio" : bedroomLabel(x.bedrooms) + " 房"
+              : "房数待确认"}{x.listing?.furnish && " · " + (/^full/i.test(x.listing.furnish) ? "Fully" : /^part/i.test(x.listing.furnish) ? "Partial" : x.listing.furnish)} · {Math.round(x.distance)} m</p>
             <p className="text-xs text-zinc-400">{x.source === "own" ? "我的房源" : x.source === "map" ? "地图建筑记录" : "手动录入"}</p>
             {x.price != null && origin?.price != null && <p className="text-xs text-cyan-300">
               {x.price === origin.price ? "与所选房源同价" : "比所选房源" + (x.price < origin.price ? "低 " : "高 ") + rm(Math.abs(x.price - origin.price))}
