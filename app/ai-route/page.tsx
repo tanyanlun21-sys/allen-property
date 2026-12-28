@@ -28,6 +28,15 @@ function unavailableStatus(x: Listing) {
 function available(x: Listing) {
   return x.type === "rent" && !unavailableStatus(x);
 }
+function furnishCategory(value?: string | null) {
+  const text = (value ?? "").trim().toLowerCase();
+  return text.startsWith("full") ? "Fully" : text.startsWith("part") ? "Partial" : "";
+}
+function statusRank(x?: Listing) {
+  if (!x) return 1;
+  if (unavailableStatus(x)) return 3;
+  return (x.status ?? "").trim().toLowerCase() === "available" ? 0 : 2;
+}
 
 export default function AiRoutePage() {
   const [listings, setListings] = useState<Listing[]>([]);
@@ -40,7 +49,7 @@ export default function AiRoutePage() {
   const [scanning, setScanning] = useState(false);
   const [budget, setBudget] = useState("");
   const [rooms, setRooms] = useState("");
-  const [tenant, setTenant] = useState("");
+  const [furnish, setFurnish] = useState("");
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [bedrooms, setBedrooms] = useState("");
@@ -110,9 +119,10 @@ export default function AiRoutePage() {
       .map(x => ({ ...x, listing: undefined }));
     return [...own, ...external].map(x => ({ ...x, distance: distanceMeters(point, x) }))
       .filter(x => x.distance <= NEARBY_RADIUS_METERS && (!budget || (x.price != null && x.price <= Number(budget))) &&
-        (!rooms || String(x.bedrooms) === rooms))
-      .sort((a, b) => Number(b.price != null && b.bedrooms != null) - Number(a.price != null && a.bedrooms != null) || a.distance - b.distance);
-  }, [origin, point, points, listings, saved, budget, rooms]);
+        (!rooms || String(x.bedrooms) === rooms) && (!furnish || furnishCategory(x.listing?.furnish) === furnish))
+      .sort((a, b) => statusRank(a.listing) - statusRank(b.listing) ||
+        Number(b.price != null && b.bedrooms != null) - Number(a.price != null && a.bedrooms != null) || a.distance - b.distance);
+  }, [origin, point, points, listings, saved, budget, rooms, furnish]);
 
   function saveOrigin() {
     const p = parsePoint(coordinate);
@@ -159,7 +169,7 @@ export default function AiRoutePage() {
   function recommend(x: typeof options[number]) {
     const detail = x.listing ? buildTenantText({ ...x.listing, condo_name: x.name }) :
       [x.name, "Rent: " + (x.price != null ? rm(x.price) : "待确认"), "Bedrooms: " + (x.bedrooms ?? "待确认")].join("\n");
-    setShareText((tenant.trim() ? "Hi " + tenant.trim() + ",\n" : "Hi,\n") +
+    setShareText("Hi,\n" +
       "Here is another option near " + origin?.condo_name + " (" + Math.round(x.distance) + " m):\n\n" + detail);
   }
 
@@ -216,7 +226,11 @@ export default function AiRoutePage() {
         <div className="grid gap-3 sm:grid-cols-3">
           <input className={field} type="number" min="0" placeholder="最高月租 RM（不限留空）" value={budget} onChange={e => setBudget(e.target.value)} />
           <input className={field} type="number" min="0" placeholder="所需房数（不限留空）" value={rooms} onChange={e => setRooms(e.target.value)} />
-          <input className={field} placeholder="租客姓名（选填）" value={tenant} onChange={e => setTenant(e.target.value)} />
+          <select className={field} aria-label="家具配置" value={furnish} onChange={e => setFurnish(e.target.value)}>
+            <option value="">家具配置不限</option>
+            <option value="Fully">Fully</option>
+            <option value="Partial">Partial</option>
+          </select>
         </div>
         {!point && <p className="text-sm text-zinc-400">请先为所选公寓保存坐标。</p>}
         {point && !options.length && <p className="text-sm text-zinc-400">暂无符合条件的记录。可查询地图、补充附近房源，或放宽筛选。</p>}
