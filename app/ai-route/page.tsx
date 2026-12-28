@@ -173,9 +173,9 @@ export default function AiRoutePage() {
     {loading ? <p>正在读取房源…</p> : <>
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
         <h2 className="text-xl font-semibold">1. 选择我的 Unit</h2>
-        <select className={field} value={selected} onChange={e => { setSelected(e.target.value); setCoordinate(""); setShareText(""); }}>
+        <select className={field} style={origin && !point ? { color: "#f87171" } : undefined} value={selected} onChange={e => { setSelected(e.target.value); setCoordinate(""); setShareText(""); }}>
           <option value="">请选择房源</option>
-          {listings.map(x => <option key={x.id} value={x.id}>{points[keyFor(x)] ? "✓ 已定位" : "○ 未定位"} · {x.condo_name} · {x.area ?? "地区未填"} · {x.price != null ? rm(x.price) : "价格未填"}</option>)}
+          {listings.map(x => <option key={x.id} value={x.id} style={{ color: points[keyFor(x)] ? "#f4f4f5" : "#f87171", backgroundColor: "#09090b" }}>{points[keyFor(x)] ? "✓ 已定位" : "○ 未定位"} · {x.condo_name} · {x.area ?? "地区未填"} · {x.price != null ? rm(x.price) : "价格未填"}</option>)}
         </select>
         {!listings.length && <Link className="text-cyan-300" href="/listings/new">先新增房源</Link>}
         {origin && <>
