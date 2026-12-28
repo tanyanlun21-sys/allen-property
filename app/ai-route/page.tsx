@@ -22,8 +22,11 @@ const button = "rounded-xl bg-cyan-700 px-4 py-2 text-sm font-semibold text-whit
 function keyFor(x: Listing) {
   return JSON.stringify([x.condo_name.trim().toLowerCase(), (x.area ?? "").trim().toLowerCase()]);
 }
+function unavailableStatus(x: Listing) {
+  return ["closed", "inactive", "booked", "rented", "leased", "tenanted"].includes((x.status ?? "").trim().toLowerCase());
+}
 function available(x: Listing) {
-  return x.type === "rent" && !["closed", "inactive", "booked"].includes((x.status ?? "").toLowerCase());
+  return x.type === "rent" && !unavailableStatus(x);
 }
 
 export default function AiRoutePage() {
@@ -172,7 +175,7 @@ export default function AiRoutePage() {
         <h2 className="text-xl font-semibold">1. 选择我的 Unit</h2>
         <select className={field} value={selected} onChange={e => { setSelected(e.target.value); setCoordinate(""); setShareText(""); }}>
           <option value="">请选择房源</option>
-          {listings.map(x => <option key={x.id} value={x.id}>{x.condo_name} · {x.area ?? "地区未填"} · {x.price != null ? rm(x.price) : "价格未填"}</option>)}
+          {listings.map(x => <option key={x.id} value={x.id}>{points[keyFor(x)] ? "✓ 已定位" : "○ 未定位"} · {x.condo_name} · {x.area ?? "地区未填"} · {x.price != null ? rm(x.price) : "价格未填"}</option>)}
         </select>
         {!listings.length && <Link className="text-cyan-300" href="/listings/new">先新增房源</Link>}
         {origin && <>
@@ -217,7 +220,7 @@ export default function AiRoutePage() {
         </div>
         {!point && <p className="text-sm text-zinc-400">请先为所选公寓保存坐标。</p>}
         {point && !options.length && <p className="text-sm text-zinc-400">暂无符合条件的记录。可查询地图、补充附近房源，或放宽筛选。</p>}
-        {options.map(x => <article key={x.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-4">
+        {options.map(x => <article key={x.id} className={"flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-4" + (x.listing && unavailableStatus(x.listing) ? " grayscale opacity-55" : "")}>
           <div>
             <h3 className="font-semibold">{x.listing
               ? <Link className="text-cyan-300 underline-offset-4 hover:underline" href={"/listings/" + encodeURIComponent(x.listing.id)}>{x.name}</Link>
