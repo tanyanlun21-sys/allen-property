@@ -23,7 +23,7 @@ function keyFor(x: Listing) {
   return JSON.stringify([x.condo_name.trim().toLowerCase(), (x.area ?? "").trim().toLowerCase()]);
 }
 function available(x: Listing) {
-  return x.type === "rent" && !["closed", "inactive", "booked"].includes(x.status.toLowerCase());
+  return x.type === "rent" && !["closed", "inactive", "booked"].includes((x.status ?? "").toLowerCase());
 }
 
 export default function AiRoutePage() {
@@ -39,11 +39,12 @@ export default function AiRoutePage() {
   const [rooms, setRooms] = useState("");
   const [tenant, setTenant] = useState("");
   const [name, setName] = useState("");
-  const [unitPoint, setUnitPoint] = useState("");
   const [price, setPrice] = useState("");
   const [bedrooms, setBedrooms] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
-  const [adText, setAdText] = useState("");
+  const [unlocatedSearch, setUnlocatedSearch] = useState("");
+  const [locating, setLocating] = useState<string | null>(null);
+  const [locationInput, setLocationInput] = useState("");
   const [shareText, setShareText] = useState("");
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function AiRoutePage() {
   const point = origin ? points[keyFor(origin)] : undefined;
   const options = useMemo(() => {
     if (!origin || !point) return [];
-    const own = listings.filter(x => x.id !== origin.id && available(x)).flatMap(x => {
+    const own = listings.filter(x => x.id !== origin.id).flatMap(x => {
       const p = points[keyFor(x)];
       return p ? [{ id: x.id, name: x.condo_name, ...p, price: x.price, bedrooms: x.bedrooms, source: "own" as const, listing: x }] : [];
     });
@@ -133,29 +134,24 @@ export default function AiRoutePage() {
     finally { setScanning(false); }
   }
   function saveUnit() {
-    const p = editing ? saved.units.find(x => x.id === editing) : parsePoint(unitPoint);
+    const p = saved.units.find(x => x.id === editing);
     if (!name.trim() || !p || (price && (!Number.isFinite(Number(price)) || Number(price) <= 0))) {
       setNotice("请填写名称、有效坐标和有效租金。"); return;
     }
     const old = saved.units.find(x => x.id === editing);
-    const unit: NearbyUnit = { id: editing ?? "manual-" + crypto.randomUUID(), name: name.trim(), lat: p.lat, lng: p.lng,
+    const unit: NearbyUnit = { id: p.id, name: name.trim(), lat: p.lat, lng: p.lng,
       price: price ? Number(price) : null, bedrooms: bedrooms || null, source: old?.source ?? "manual" };
     if (save({ ...saved, units: [...saved.units.filter(x => x.id !== unit.id), unit] })) {
-      setName(""); setUnitPoint(""); setPrice(""); setBedrooms(""); setEditing(null); setAdText(""); setNotice("附近房源资料已保存。");
+      setName(""); setPrice(""); setBedrooms(""); setEditing(null); setNotice("附近房源资料已保存。");
     }
   }
-  function readAd() {
-    const lines = adText.split("\n").map(x => x.trim()).filter(Boolean);
-    if (!lines.length) { setNotice("请先贴上房源广告。"); return; }
-    const rent = adText.match(/RM\s*([\d,]+(?:\.\d+)?)/i);
-    const room = adText.match(/(\d+)\s*(?:bedrooms?|beds?|房间|房|R\b)/i);
-    setEditing(null);
-    setName(lines[0]);
-    setPrice(rent?.[1]?.replace(/,/g, "") ?? "");
-    setBedrooms(room?.[1] ?? "");
-    const p = parsePoint(adText);
-    setUnitPoint(p ? p.lat + ", " + p.lng : "");
-    setNotice("已提取广告资料，请检查名称、租金和房数，并填写坐标后保存。");
+  function saveListingLocation() {
+    const listing = listings.find(x => x.id === locating);
+    const p = parsePoint(locationInput);
+    if (!listing || !p) { setNotice("请输入有效坐标或含坐标的 Google Maps 链接。"); return; }
+    if (save({ ...saved, points: { ...saved.points, [keyFor(listing)]: p } })) {
+      setLocating(null); setLocationInput(""); setNotice("定位已保存，符合距离及状态条件的房源会自动显示。");
+    }
   }
   function recommend(x: typeof options[number]) {
     const detail = x.listing ? buildTenantText({ ...x.listing, condo_name: x.name }) :
@@ -192,7 +188,28 @@ export default function AiRoutePage() {
       </section>
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
         <h2 className="text-xl font-semibold">2. 附近推荐</h2>
-        <p className="text-xs text-zinc-400">我的租赁房源中有 {listings.filter(x => available(x) && !points[keyFor(x)]).length} 条尚未定位。定位后会自动纳入距离比较。</p>
+        <details className="rounded-xl border border-zinc-700 p-3">
+          <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · {listings.filter(x => !points[keyFor(x)]).length} 条尚未定位</summary>
+          <div className="mt-3 space-y-2">
+            <p className="text-xs text-zinc-400">搜索房源查看坐标、距离和状态。可以重新保存坐标，距离按直线计算。</p>
+            <input className={field} placeholder="搜索公寓名称，例如 Casa Indah 2" value={unlocatedSearch} onChange={e => setUnlocatedSearch(e.target.value)} />
+            {listings.filter(x => (x.condo_name + " " + (x.area ?? "")).toLowerCase().includes(unlocatedSearch.trim().toLowerCase())).map(x =>
+              <div key={x.id} className="space-y-2 rounded-lg bg-zinc-950 p-3">
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <Link className="text-cyan-300 hover:underline" href={"/listings/" + encodeURIComponent(x.id)}>{x.condo_name}</Link>
+                  <span className="text-zinc-400">{x.area ?? ""}</span>
+                  <span className="text-zinc-400">{x.type} · {x.status} · {points[keyFor(x)] && point
+                    ? Math.round(distanceMeters(point, points[keyFor(x)])) + " m" : points[keyFor(x)] ? "已定位" : "未定位"}</span>
+                  <button className={button} onClick={() => { setLocating(x.id); setLocationInput(""); }}>{points[keyFor(x)] ? "修改定位" : "定位"}</button>
+                </div>
+                {locating === x.id && <div className="flex flex-wrap gap-2">
+                  <a className="text-sm text-cyan-300 underline" target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.condo_name + " " + (x.area ?? ""))}>Google Maps</a>
+                  <input className={field + " flex-1"} placeholder="坐标或 Google Maps 链接" value={locationInput} onChange={e => setLocationInput(e.target.value)} />
+                  <button className={button} onClick={saveListingLocation}>保存坐标</button>
+                </div>}
+              </div>)}
+          </div>
+        </details>
         <div className="grid gap-3 sm:grid-cols-3">
           <input className={field} type="number" min="0" placeholder="最高月租 RM（不限留空）" value={budget} onChange={e => setBudget(e.target.value)} />
           <input className={field} type="number" min="0" placeholder="所需房数（不限留空）" value={rooms} onChange={e => setRooms(e.target.value)} />
@@ -208,7 +225,7 @@ export default function AiRoutePage() {
             <p className="text-sm text-zinc-300">{x.price != null ? rm(x.price) : "租金待确认"} · {x.bedrooms != null
               ? bedroomLabel(x.bedrooms) === "Studio" ? "Studio" : bedroomLabel(x.bedrooms) + " 房"
               : "房数待确认"}{x.listing?.furnish && " · " + (/^full/i.test(x.listing.furnish) ? "Fully" : /^part/i.test(x.listing.furnish) ? "Partial" : x.listing.furnish)} · {Math.round(x.distance)} m</p>
-            <p className="text-xs text-zinc-400">{x.source === "own" ? "我的房源" : x.source === "map" ? "地图建筑记录" : "手动录入"}</p>
+            <p className="text-xs text-zinc-400">{x.source === "own" ? "我的房源 · " + x.listing?.type + " · " + x.listing?.status : x.source === "map" ? "地图建筑记录" : "手动录入"}</p>
             {x.price != null && origin?.price != null && <p className="text-xs text-cyan-300">
               {x.price === origin.price ? "与所选房源同价" : "比所选房源" + (x.price < origin.price ? "低 " : "高 ") + rm(Math.abs(x.price - origin.price))}
             </p>}
@@ -216,9 +233,9 @@ export default function AiRoutePage() {
           <div className="flex gap-2">
             {x.source !== "own" && <button className="rounded-xl border border-zinc-600 px-3 py-2 text-sm" onClick={() => {
               setEditing(x.id); setName(x.name); setPrice(x.price?.toString() ?? ""); setBedrooms(x.bedrooms?.toString() ?? "");
-              document.getElementById("unit-editor")?.scrollIntoView({ behavior: "smooth" });
+              requestAnimationFrame(() => document.getElementById("unit-editor")?.scrollIntoView({ behavior: "smooth" }));
             }}>补充资料</button>}
-            <button className={button} onClick={() => recommend(x)}>准备推荐</button>
+            <button className={button} disabled={!!x.listing && !available(x.listing)} onClick={() => recommend(x)}>{x.listing && !available(x.listing) ? "不可租赁推荐" : "准备推荐"}</button>
           </div>
         </article>)}
         {shareText && <div className="space-y-3 rounded-xl border border-cyan-800 p-4">
@@ -230,14 +247,9 @@ export default function AiRoutePage() {
           </div>
         </div>}
       </section>
-      <section id="unit-editor" className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-        <h2 className="text-xl font-semibold">{editing ? "补充附近资料" : "3. 手动新增附近房源"}</h2>
-        {!editing && <div className="space-y-2">
-          <textarea className={field} rows={3} placeholder="贴上房源广告，第一行填写公寓名称" value={adText} onChange={e => setAdText(e.target.value)} />
-          <button className={button} onClick={readAd}>分析广告资料</button>
-        </div>}
+      {editing && <section id="unit-editor" className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
+        <h2 className="text-xl font-semibold">补充附近资料</h2>
         <input className={field} placeholder="公寓 / Unit 名称" value={name} onChange={e => setName(e.target.value)} />
-        {!editing && <input className={field} placeholder="坐标或含坐标的 Google Maps 链接" value={unitPoint} onChange={e => setUnitPoint(e.target.value)} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <input className={field} type="number" min="1" placeholder="月租 RM" value={price} onChange={e => setPrice(e.target.value)} />
           <input className={field} type="number" min="0" placeholder="房间数" value={bedrooms} onChange={e => setBedrooms(e.target.value)} />
@@ -245,7 +257,7 @@ export default function AiRoutePage() {
         <div className="flex gap-2"><button className={button} onClick={saveUnit}>保存资料</button>
           {editing && <button className="px-3 text-sm" onClick={() => { setEditing(null); setName(""); setPrice(""); setBedrooms(""); }}>取消</button>}</div>
         <p className="text-xs text-zinc-400">坐标和补充资料储存在此浏览器。推荐以已有资料和距离排序，租金及房数需核实。地图数据 <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>。</p>
-      </section>
+      </section>}
     </>}
   </main>;
 }
