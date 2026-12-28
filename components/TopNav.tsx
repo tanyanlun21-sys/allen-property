@@ -58,6 +58,7 @@ export default function TopNav() {
   const tabs = [
     { href: "/listings", label: "Listings" },
     { href: "/dashboard", label: "Dashboard" },
+    { href: "/ai-route", label: "AI路线" },
     { href: "/income", label: "Income" },
     { href: "/appointment", label: "Appointment" },
     { href: "/working", label: "Working" },
