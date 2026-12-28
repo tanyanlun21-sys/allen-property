@@ -226,8 +226,8 @@ export default function AiRoutePage() {
         <div className="grid gap-3 sm:grid-cols-3">
           <input className={field} type="number" min="0" placeholder="最高月租 RM（不限留空）" value={budget} onChange={e => setBudget(e.target.value)} />
           <input className={field} type="number" min="0" placeholder="所需房数（不限留空）" value={rooms} onChange={e => setRooms(e.target.value)} />
-          <select className={field} aria-label="家具配置" value={furnish} onChange={e => setFurnish(e.target.value)}>
-            <option value="">家具配置不限</option>
+          <select className={field} style={furnish ? undefined : { color: "#a1a1aa" }} aria-label="家具配置" value={furnish} onChange={e => setFurnish(e.target.value)}>
+            <option value="" style={{ color: "#a1a1aa", backgroundColor: "#09090b" }}>家具配置不限</option>
             <option value="Fully">Fully</option>
             <option value="Partial">Partial</option>
           </select>
