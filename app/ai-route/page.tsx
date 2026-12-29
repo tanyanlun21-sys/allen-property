@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { distanceMeters, parsePoint, NEARBY_RADIUS_METERS, type NearbyUnit } from "@/lib/nearby";
+import { distanceMeters, googleMapsPlace, parsePoint, NEARBY_RADIUS_METERS, type NearbyUnit } from "@/lib/nearby";
 import { buildTenantText } from "@/lib/tenantTemplate";
 import { rm } from "@/lib/money";
 import { bedroomLabel } from "@/lib/listingOptions";
@@ -149,11 +149,13 @@ export default function AiRoutePage() {
     const result = { ...saved.points };
     for (const listing of listings) {
       const key = keyFor(listing);
-      const embedded = parsePoint(listing.raw_text ?? "");
+      const raw = listing.raw_text ?? "";
+      const embedded = googleMapsPlace(raw)?.point ?? parsePoint(raw);
       if (!result[key] && embedded) result[key] = embedded;
     }
     return result;
   }, [saved.points, listings]);
+  const locatedCount = listings.filter(x => !!points[keyFor(x)]).length;
   const point = origin ? points[keyFor(origin)] : undefined;
   const options = useMemo(() => {
     if (!origin || !point) return [];
@@ -172,7 +174,7 @@ export default function AiRoutePage() {
   }, [origin, point, points, listings, saved, budget, rooms, furnish]);
 
   async function saveOrigin() {
-    const p = parsePoint(coordinate);
+    const p = googleMapsPlace(coordinate)?.point ?? parsePoint(coordinate);
     if (!origin || !p) { setNotice("请输入有效的纬度、经度，或包含坐标的 Google Maps 链接。"); return; }
     if (await save({ ...saved, points: { ...saved.points, [keyFor(origin)]: p } })) {
       setCoordinate(""); setNotice("已保存此公寓的坐标，同名同地区房源会共用坐标。");
@@ -207,7 +209,7 @@ export default function AiRoutePage() {
   }
   async function saveListingLocation() {
     const listing = listings.find(x => x.id === locating);
-    const p = parsePoint(locationInput);
+    const p = googleMapsPlace(locationInput)?.point ?? parsePoint(locationInput);
     if (!listing || !p) { setNotice("请输入有效坐标或含坐标的 Google Maps 链接。"); return; }
     if (await save({ ...saved, points: { ...saved.points, [keyFor(listing)]: p } })) {
       setLocating(null); setLocationInput(""); setNotice("定位已保存，符合距离及状态条件的房源会自动显示。");
@@ -258,7 +260,7 @@ export default function AiRoutePage() {
           <p className="text-xs text-zinc-400">地图查询使用 OpenStreetMap 数据，建筑记录不代表正在出租。距离为直线距离。</p>
         </>}
         <details className="rounded-xl border border-zinc-700 p-3">
-          <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · {listings.filter(x => !points[keyFor(x)]).length} 条尚未定位</summary>
+          <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · 共 {listings.length} 条 · 已定位 {locatedCount} 条 · {listings.length - locatedCount} 条尚未定位</summary>
           <div className="mt-3 space-y-2">
             <p className="text-xs text-zinc-400">这里只显示尚未定位的房源。已定位房源可通过 Unit 搜索选择后修改坐标。</p>
             {listings.length > 0 && !listings.some(x => points[keyFor(x)]) &&
