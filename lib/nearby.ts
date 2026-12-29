@@ -1,5 +1,5 @@
 export type Point = { lat: number; lng: number };
-export const NEARBY_RADIUS_METERS = 2000;
+export const NEARBY_RADIUS_METERS = 1000;
 export type NearbyUnit = Point & {
   id: string;
   name: string;

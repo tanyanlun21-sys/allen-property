@@ -8,6 +8,7 @@ import { buildTenantText } from "@/lib/tenantTemplate";
 import { rm } from "@/lib/money";
 import { bedroomLabel } from "@/lib/listingOptions";
 import PropertyAssistant from "@/components/PropertyAssistant";
+import UnitPicker from "@/components/UnitPicker";
 
 type Listing = {
   id: string; condo_name: string; area: string | null; type: string; status: string;
@@ -178,17 +179,17 @@ export default function AiRoutePage() {
     <section className="rounded-3xl border border-cyan-800/60 bg-gradient-to-br from-slate-900 to-zinc-950 p-6">
       <p className="text-xs font-semibold tracking-widest text-cyan-300">PROPERTY MATCHING</p>
       <h1 className="mt-2 text-3xl font-bold">AI 路线 · 附近房源</h1>
-      <p className="mt-2 text-sm text-zinc-400">分析每个公寓 2 公里内的租赁选择，按预算、房数和距离筛选后推荐给租客。</p>
+      <p className="mt-2 text-sm text-zinc-400">分析每个公寓 {NEARBY_RADIUS_METERS / 1000} 公里内的租赁选择，按预算、房数和距离筛选后推荐给租客。</p>
     </section>
     {notice && <p role="status" className="rounded-xl bg-zinc-800 p-3 text-sm">{notice}</p>}
     {loading ? <p>正在读取房源…</p> : <>
       <PropertyAssistant listings={listings.map(x => ({ ...x, point: points[keyFor(x)] }))} />
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
         <h2 className="text-xl font-semibold">1. 选择我的 Unit</h2>
-        <select className={field} style={origin && !point ? { color: "#f87171" } : undefined} value={selected} onChange={e => { setSelected(e.target.value); setCoordinate(""); setShareText(""); }}>
-          <option value="">请选择房源</option>
-          {listings.map(x => <option key={x.id} value={x.id} style={{ color: points[keyFor(x)] ? "#f4f4f5" : "#f87171", backgroundColor: "#09090b" }}>{points[keyFor(x)] ? "✓ 已定位" : "○ 未定位"} · {x.condo_name} · {x.area ?? "地区未填"} · {x.price != null ? rm(x.price) : "价格未填"}</option>)}
-        </select>
+        <UnitPicker value={selected} options={listings.map(x => ({
+          id: x.id, name: x.condo_name, area: x.area ?? "地区未填",
+          price: x.price != null ? rm(x.price) : "价格未填", located: !!points[keyFor(x)],
+        }))} onChange={id => { setSelected(id); setCoordinate(""); setShareText(""); }} />
         {!listings.length && <Link className="text-cyan-300" href="/listings/new">先新增房源</Link>}
         {origin && <>
           <p className="text-sm text-zinc-400">{point ? "已定位：" + point.lat + ", " + point.lng : "此公寓尚未定位。请在 Google Maps 复制含坐标的链接，或输入纬度, 经度。"}</p>
@@ -197,7 +198,7 @@ export default function AiRoutePage() {
             <button className={button} onClick={saveOrigin}>保存坐标</button>
           </div>
           <a className="text-sm text-cyan-300 underline" target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(origin.condo_name + " " + (origin.area ?? ""))}>在 Google Maps 查找公寓</a>
-          <div><button className={button} disabled={!point || scanning} onClick={scan}>{scanning ? "正在查询…" : "查找 2 公里内的建筑"}</button></div>
+          <div><button className={button} disabled={!point || scanning} onClick={scan}>{scanning ? "正在查询…" : "查找 " + NEARBY_RADIUS_METERS / 1000 + " 公里内的建筑"}</button></div>
           <p className="text-xs text-zinc-400">地图查询使用 OpenStreetMap 数据，建筑记录不代表正在出租。距离为直线距离。</p>
         </>}
       </section>

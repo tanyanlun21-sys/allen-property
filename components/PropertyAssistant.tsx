@@ -265,7 +265,7 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
           </select>
         </label>
         <button className={btn} disabled={walking || !results.length} onClick={checkWalking}>{walking ? "计算中…" : "用 HeiGIT 计算步行时间"}</button>
-        <p className="text-xs text-zinc-400">未计算步行前显示 2 公里内的直线距离候选。步行查询会发送候选公寓和地点坐标到 HeiGIT，最多检查前 20 条。路线需要配置免费 API key。</p>
+        <p className="text-xs text-zinc-400">未计算步行前显示 {NEARBY_RADIUS_METERS / 1000} 公里内的直线距离候选。步行查询会发送候选公寓和地点坐标到 HeiGIT，最多检查前 20 条。路线需要配置免费 API key。</p>
       </>}
       {search.criteria.walkMinutes != null && <p className="text-xs text-amber-300">步行目标 {search.criteria.walkMinutes} 分钟。尚未取得路线时间的结果仍列为待核实候选。</p>}
       {!results.length && <p className="text-sm text-zinc-400">没有符合条件的房源。附近搜索需要先保存公寓坐标。</p>}
