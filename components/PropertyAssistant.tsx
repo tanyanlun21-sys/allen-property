@@ -137,7 +137,14 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       if (area && !matchesSearchArea(x.area, area)) return [];
       if (direct && normalizeText(x.condo_name) !== direct) return [];
       if (c.budget != null && (x.price == null || x.price > c.budget)) return [];
-      if (c.rooms != null && bedroomLabel(x.bedrooms) !== (c.rooms === 0 ? "Studio" : String(c.rooms))) return [];
+      if (c.budgetMin != null && (x.price == null || x.price < c.budgetMin)) return [];
+      if (c.rooms != null) {
+        const label = bedroomLabel(x.bedrooms);
+        if (c.roomsMin != null) {
+          const count = label === "Studio" ? 0 : Number(label);
+          if (!label || !Number.isFinite(count) || count < c.roomsMin || count > c.rooms) return [];
+        } else if (label !== (c.rooms === 0 ? "Studio" : String(c.rooms))) return [];
+      }
       if (c.furnish && !(x.furnish ?? "").trim().toLowerCase().startsWith(c.furnish)) return [];
       if (c.moveIn && x.available_from && /^\d{4}-\d{2}-\d{2}/.test(x.available_from) &&
         x.available_from.slice(0, c.moveIn.length) > c.moveIn) return [];
@@ -206,7 +213,7 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
     {message && <p role="status" className="rounded-lg bg-zinc-800 p-3 text-sm">{message}</p>}
     {search && <div className="space-y-3">
       <p className="text-xs text-cyan-300">{parser === "local" ? "本地 AI 解析" : "基础解析"} · 请核对以下条件</p>
-      <p className="text-sm text-zinc-400">匹配条件 · {search.area || "不限地区"} · {search.criteria.budget != null ? rm(search.criteria.budget) : "不限预算"} · {search.criteria.rooms == null ? "不限房数" : bedroomLabel(search.criteria.rooms)} · {search.criteria.furnish || "不限家具"}</p>
+      <p className="text-sm text-zinc-400">匹配条件 · {search.area || "不限地区"} · {search.criteria.budgetMin != null && search.criteria.budget != null ? rm(search.criteria.budgetMin) + " – " + rm(search.criteria.budget) : search.criteria.budget != null ? rm(search.criteria.budget) : "不限预算"} · {search.criteria.roomsMin != null && search.criteria.rooms != null ? bedroomLabel(search.criteria.roomsMin) + "–" + bedroomLabel(search.criteria.rooms) + " 房" : search.criteria.rooms == null ? "不限房数" : bedroomLabel(search.criteria.rooms)} · {search.criteria.furnish || "不限家具"}</p>
       {(search.criteria.moveIn || search.criteria.people || search.criteria.tenancyMonths) && <p className="text-sm text-zinc-300">
         {[
           search.criteria.moveIn && "入住 " + search.criteria.moveIn + (search.criteria.moveIn.length === 7 ? "（具体日期待确认）" : ""),

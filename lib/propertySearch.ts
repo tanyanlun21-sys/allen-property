@@ -49,7 +49,22 @@ function parseMoveIn(input: string, today = new Date()) {
   if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null;
   return year + "-" + String(month + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
 }
+function parseBudgetRange(input: string) {
+  const amount = "(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)";
+  const range = new RegExp("(?<![\\w.,])(?:RM\\s*|MYR\\s*)?(" + amount + ")\\s*(k)?\\s*(?:[-–—~～]|to\\b|至|到)\\s*(?:RM\\s*|MYR\\s*)?(" + amount + ")\\s*(k)?(?![\\w.]|,\\d)", "gi");
+  const value = (n: string, k: string | undefined) => Number(n.replace(/,/g, "")) * (k ? 1000 : 1);
+  for (const match of input.matchAll(range)) {
+    const first = value(match[1], match[2] || (match[4] && Number(match[1]) < 100 ? "k" : undefined));
+    const second = value(match[3], match[4]);
+    if (first < 100 || second < 100 || first > 1000000 || second > 1000000) continue;
+    return { min: Math.min(first, second), max: Math.max(first, second) };
+  }
+  return null;
+}
 export function parsePropertyQuery(input: string) {
+  const budgetRange = parseBudgetRange(input);
+  const roomRange = input.match(/(?<!\d)(\d{1,2})\s*[-–—~～至到]\s*(\d{1,2})\s*(?:房|bedrooms?\b|rooms?\b|beds?\b|br\b|bilik\b)/i)
+    ?? input.match(/(?<!\d)(\d{1,2})\s+to\s+(\d{1,2})\s*(?:房|bedrooms?\b|rooms?\b|beds?\b|br\b|bilik\b)/i);
   const budgetMatch = input.match(/(?:RM|MYR)\s*([\d,]+(?:\.\d+)?)\s*(k)?/i) ??
     input.match(/\b(?:budget|bajet|under|below|up to|max(?:imum)?)\s*[:\-–]?\s*(?:RM|MYR)?\s*([\d,]+(?:\.\d+)?)\s*(k)?/i) ??
     input.match(/(?:预算|不超过|低于)\s*[:\-：]?\s*([\d,]+(?:\.\d+)?)\s*(k)?/i);
@@ -67,8 +82,10 @@ export function parsePropertyQuery(input: string) {
   const tenancy = input.match(/\btenancy\s*[:\-–]?\s*(\d+)\s*(years?|months?)\b/i);
   const area = input.match(/^([a-z][a-z .'-]{1,60}?)\s+area\b/im)?.[1].trim() ?? "";
   return {
-    budget: budgetMatch ? Number(budgetMatch[1].replace(/,/g, "")) * (budgetMatch[2] ? 1000 : 1) : null,
-    rooms: /studio|单间|套房/i.test(input) ? 0 : roomMatch ? Number(roomMatch[1]) : null,
+    budget: budgetRange?.max ?? (budgetMatch ? Number(budgetMatch[1].replace(/,/g, "")) * (budgetMatch[2] ? 1000 : 1) : null),
+    budgetMin: budgetRange?.min ?? null,
+    rooms: roomRange ? Math.max(Number(roomRange[1]), Number(roomRange[2])) : /studio|单间|套房/i.test(input) ? 0 : roomMatch ? Number(roomMatch[1]) : null,
+    roomsMin: roomRange ? Math.min(Number(roomRange[1]), Number(roomRange[2])) : null,
     furnish: /fully|full furnished|全配/i.test(input) ? "fully" : /partial|半配/i.test(input) ? "partial" : null,
     walkMinutes: walkMatch ? Number(walkMatch[1]) : null,
     moveIn: parseMoveIn(input),
