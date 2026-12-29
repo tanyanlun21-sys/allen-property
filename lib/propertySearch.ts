@@ -8,6 +8,28 @@ export type SearchListing = {
 export function normalizeText(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").trim().replace(/\s+/g, " ");
 }
+export function matchesSearchArea(area: string | null, requested: string) {
+  const actual = normalizeText(area ?? "");
+  const target = normalizeText(requested);
+  return !!target && (" " + actual + " ").includes(" " + target + " ");
+}
+export function resolveSearchArea(input: string, explicit: string, listings: Pick<SearchListing, "area" | "condo_name">[]) {
+  const firstLine = input.trim().split(/[\r\n,，]/)[0].trim()
+    .replace(/\s+\d+\s*(?:房|bedrooms?\b|rooms?\b|br\b).*$/i, "")
+    .replace(/\s+area$/i, "").trim();
+  const first = normalizeText(firstLine);
+  const names = listings.map(x => normalizeText(x.condo_name));
+  // A standalone location line is a constraint even if no listing has that area.
+  if (/^[a-z][a-z .'-]{1,59}$/i.test(firstLine) &&
+    !/\b(?:near|nearby|close|around|dekat|berhampiran|budget|bajet|move|tenancy|fully|partial|room|bedroom|mrt|lrt|ktm|find|looking|need|want)\b/i.test(firstLine) &&
+    !names.includes(first)) return firstLine;
+  if (explicit.trim() && normalizeText(explicit) && (" " + normalizeText(input) + " ").includes(" " + normalizeText(explicit) + " ")) return explicit.trim();
+  const query = " " + normalizeText(input) + " ";
+  const areas = [...new Set(listings.map(x => x.area?.trim() ?? "").filter(a => normalizeText(a).length > 0))];
+  return areas.filter(a => query.includes(" " + normalizeText(a) + " ") ||
+    /[\u4e00-\u9fff]/.test(a) && query.includes(normalizeText(a)))
+    .sort((a, b) => normalizeText(b).length - normalizeText(a).length)[0] ?? "";
+}
 function parseMoveIn(input: string, today = new Date()) {
   const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   const monthYear = input.match(/\b(?:move|movie|moving)(?:[- ]?in)\s*[:\-]?\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*(20\d{2}|\d{2})\b/i);

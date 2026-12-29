@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { distanceMeters, NEARBY_RADIUS_METERS, type Point } from "@/lib/nearby";
-import { normalizeText, parsePropertyQuery, type SearchListing, type SearchPlace } from "@/lib/propertySearch";
+import { matchesSearchArea, normalizeText, parsePropertyQuery, resolveSearchArea, type SearchListing, type SearchPlace } from "@/lib/propertySearch";
 import { bedroomLabel } from "@/lib/listingOptions";
 import { rm } from "@/lib/money";
 import { buildTenantText } from "@/lib/tenantTemplate";
@@ -38,6 +38,10 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
   const [parser, setParser] = useState<"basic" | "local">("basic");
   const chosen = search?.places.find(p => p.id === placeId);
 
+  function updateText(value: string) {
+    setText(value); setSearch(null); setMessage(""); setShare(""); setWalks({}); setPlaceId("");
+  }
+
   async function runSearch() {
     if (!text.trim()) { setMessage("请先输入租客需求。"); return; }
     setBusy(true); setMessage(""); setWalks({}); setShare(""); setSearch(null); setPlaceId("");
@@ -58,9 +62,9 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       setMessage("本地 AI 连接失败，已改用基础解析。请核对搜索条件。");
     }
     const normalized = normalizeText(text);
-    const areas = [...new Set(listings.map(x => x.area).filter((x): x is string => !!x))]
+    const areas = [...new Set(listings.map(x => x.area).filter((x): x is string => !!x && !!normalizeText(x)))]
       .filter(a => normalized.includes(normalizeText(a))).sort((a, b) => b.length - a.length);
-    let area = criteria.area || areas[0] || "";
+    let area = resolveSearchArea(text, criteria.area, listings);
     let mode: Search["mode"] = "none";
     let places: SearchPlace[] = [];
     let direct = "";
@@ -130,7 +134,7 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
     const { criteria: c, area, direct, mode, places } = search;
     return listings.flatMap(x => {
       if (x.type !== "rent") return [];
-      if (area && !normalizeText(x.area ?? "").includes(normalizeText(area))) return [];
+      if (area && !matchesSearchArea(x.area, area)) return [];
       if (direct && normalizeText(x.condo_name) !== direct) return [];
       if (c.budget != null && (x.price == null || x.price > c.budget)) return [];
       if (c.rooms != null && bedroomLabel(x.bedrooms) !== (c.rooms === 0 ? "Studio" : String(c.rooms))) return [];
@@ -191,13 +195,13 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       <h2 className="mt-1 text-xl font-semibold">AI 房源助手</h2>
       <p className="text-sm text-zinc-400">用自己的说法输入需求，搜索自己的租赁房源。系统会显示识别出的条件供你核对。</p>
     </div>
-    <textarea className={inputClass} rows={5} value={text} onChange={e => setText(e.target.value)}
+    <textarea className={inputClass} rows={5} value={text} disabled={busy} onChange={e => updateText(e.target.value)}
       placeholder={"Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27"} />
     <div className="flex flex-wrap gap-2">
       <button className={btn} disabled={busy} onClick={runSearch}>{busy ? "搜索中…" : "搜索房源"}</button>
-      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" onClick={() => setText("Kota Damansara，RM 2500 以下，Fully，2 房")}>试用地区搜索</button>
-      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" onClick={() => setText("靠近 1 Utama，RM 3000 以下")}>试用地点搜索</button>
-      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" onClick={() => setText("Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27")}>试用租客需求</button>
+      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("Kota Damansara，RM 2500 以下，Fully，2 房")}>试用地区搜索</button>
+      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("靠近 1 Utama，RM 3000 以下")}>试用地点搜索</button>
+      <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27")}>试用租客需求</button>
     </div>
     {message && <p role="status" className="rounded-lg bg-zinc-800 p-3 text-sm">{message}</p>}
     {search && <div className="space-y-3">
