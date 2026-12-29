@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { distanceMeters, NEARBY_RADIUS_METERS, parsePoint, type Point } from "@/lib/nearby";
+import { distanceMeters, googleMapsPlace, NEARBY_RADIUS_METERS, parsePoint, type Point } from "@/lib/nearby";
 import { matchesSearchArea, normalizeText, parsePropertyQuery, resolveSearchArea, type SearchListing, type SearchPlace } from "@/lib/propertySearch";
 import { bedroomLabel } from "@/lib/listingOptions";
 import { rm } from "@/lib/money";
@@ -47,11 +47,18 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
   async function runSearch() {
     if (!text.trim()) { setMessage("请先输入租客需求。"); return; }
     setBusy(true); setMessage(""); setWalks({}); setShare(""); setSearch(null); setPlaceId(""); setManual(null); setCoordinates("");
-    let criteria = parsePropertyQuery(text);
+    const mapPlace = googleMapsPlace(text);
+    if (mapPlace && !mapPlace.point) {
+      setMessage("这个 Google Maps 链接没有直接显示坐标。请复制完整的地点链接，或在地图地点上复制经纬度后输入。");
+      setManual({ criteria: parsePropertyQuery("near " + mapPlace.name), area: "", name: mapPlace.name });
+      setBusy(false); return;
+    }
+    const queryText = mapPlace ? text.replace(mapPlace.url, mapPlace.name) : text;
+    let criteria = parsePropertyQuery(queryText);
     setParser("basic");
     try {
       const response = await fetch("/api/interpret-property-query", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: queryText }),
       });
       const interpreted = await response.json();
       if (response.ok && interpreted.configured && interpreted.criteria) {
@@ -63,17 +70,22 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
     } catch {
       setMessage("本地 AI 连接失败，已改用基础解析。请核对搜索条件。");
     }
-    const normalized = normalizeText(text);
+    const normalized = normalizeText(queryText);
     const areas = [...new Set(listings.map(x => x.area).filter((x): x is string => !!x && !!normalizeText(x)))]
       .filter(a => normalized.includes(normalizeText(a))).sort((a, b) => b.length - a.length);
-    let area = resolveSearchArea(text, criteria.area, listings);
+    let area = resolveSearchArea(queryText, criteria.area, listings);
     let mode: Search["mode"] = "none";
     let places: SearchPlace[] = [];
     let direct = "";
     try {
       const near = normalizeText(criteria.nearName.replace(/的房源$|附近房源$|附近$|的单位$/g, "").trim());
       const nearArea = areas.find(a => normalizeText(a) === near);
-      if (criteria.transit) {
+      if (mapPlace?.point) {
+        mode = "place";
+        if (area && normalizeText(mapPlace.name).includes(normalizeText(area))) area = "";
+        criteria = { ...criteria, nearName: mapPlace.name, transit: false, station: "" };
+        places = [{ id: "google-maps", name: mapPlace.name, kind: "place", ...mapPlace.point }];
+      } else if (criteria.transit) {
         mode = "rail";
         if (criteria.station && area && normalizeText(criteria.station).includes(normalizeText(area))) area = "";
         const name = criteria.station.replace(/^(MRT|LRT|KTM)\s+/i, "").trim();
@@ -215,7 +227,6 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
 
   return <section className="space-y-4 rounded-2xl border border-cyan-800/60 bg-zinc-900/70 p-5">
     <div>
-      <p className="text-xs font-semibold tracking-widest text-cyan-300">FREE PROPERTY ASSISTANT</p>
       <h2 className="mt-1 text-xl font-semibold">AI 房源助手</h2>
       <p className="text-sm text-zinc-400">用自己的说法输入需求，搜索自己的租赁房源。系统会显示识别出的条件供你核对。</p>
     </div>

@@ -25,3 +25,27 @@ export function parsePoint(input: string): Point | null {
   const lat = Number(match[1]), lng = Number(match[2]);
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
+
+export function googleMapsPlace(input: string): { url: string; name: string; point: Point | null } | null {
+  const links = input.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  for (const url of links) {
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      const short = host === "maps.app.goo.gl" || host === "goo.gl";
+      const google = /(^|\.)google\.(?:com|com\.my)$/.test(host);
+      if (!short && !(google && (parsed.pathname.startsWith("/maps") || host.startsWith("maps.")))) continue;
+      let decoded = url;
+      try { decoded = decodeURIComponent(url); } catch { /* Keep the original URL. */ }
+      const pin = decoded.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+      const point = pin ? parsePoint(pin[1] + "," + pin[2]) : parsePoint(decoded);
+      const slug = parsed.pathname.match(/\/place\/([^/]+)/)?.[1];
+      let name = "Google Maps 地点";
+      if (slug) {
+        try { name = decodeURIComponent(slug).replace(/\+/g, " ").split(",")[0].trim() || name; } catch { /* Use the default name. */ }
+      }
+      return { url, name, point };
+    } catch { /* Ignore malformed links. */ }
+  }
+  return null;
+}
