@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { distanceMeters, parsePoint, NEARBY_RADIUS_METERS, type Point, type NearbyUnit } from "@/lib/nearby";
+import { distanceMeters, parsePoint, NEARBY_RADIUS_METERS, type NearbyUnit } from "@/lib/nearby";
 import { buildTenantText } from "@/lib/tenantTemplate";
 import { rm } from "@/lib/money";
 import { bedroomLabel } from "@/lib/listingOptions";
 import PropertyAssistant from "@/components/PropertyAssistant";
 import UnitPicker from "@/components/UnitPicker";
+import { emptyRouteSaved, loadRouteLocations, readLocalRoute, saveRouteLocations, type RouteSaved } from "@/lib/routeLocations";
 
 type Listing = {
   id: string; condo_name: string; area: string | null; type: string; status: string;
@@ -17,8 +18,8 @@ type Listing = {
   available_from: string | null;
   raw_text?: string | null;
 };
-type Saved = { points: Record<string, Point>; units: NearbyUnit[] };
-const empty: Saved = { points: {}, units: [] };
+type Saved = RouteSaved;
+const empty: Saved = emptyRouteSaved;
 const field = "w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white";
 const button = "rounded-xl bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600 disabled:opacity-50";
 function keyFor(x: Listing) {
@@ -44,6 +45,9 @@ export default function AiRoutePage() {
   const [listings, setListings] = useState<Listing[]>([]);
   const [saved, setSaved] = useState<Saved>(empty);
   const [storageKey, setStorageKey] = useState("");
+  const [userId, setUserId] = useState("");
+  const [syncState, setSyncState] = useState<"synced" | "local" | "syncing">("local");
+  const syncing = useRef(false);
   const [selected, setSelected] = useState("");
   const [mode, setMode] = useState<"ai" | "unit">("ai");
   const [aiInputTarget, setAiInputTarget] = useState<HTMLDivElement | null>(null);
@@ -70,14 +74,7 @@ export default function AiRoutePage() {
         const { data: auth } = await supabase.auth.getUser();
         if (!auth.user) { window.location.href = "/"; return; }
         const key = "ai-route-v1-" + auth.user.id;
-        let stored: Saved = empty;
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed.points && Array.isArray(parsed.units)) stored = parsed;
-          }
-        } catch { /* start with empty data */ }
+        let stored: Saved = readLocalRoute(key);
         const rows: Listing[] = [];
         const pageSize = 1000;
         for (let start = 0; ;) {
@@ -90,8 +87,12 @@ export default function AiRoutePage() {
           if (!page.length || !active) break;
           start += page.length;
         }
+        let synced = false;
+        try { stored = await loadRouteLocations(auth.user.id, key); synced = true; }
+        catch { /* Keep the original browser data until account sync is available. */ }
         if (!active) return;
-        setListings(rows); setSaved(stored); setStorageKey(key);
+        setListings(rows); setSaved(stored); setStorageKey(key); setUserId(auth.user.id);
+        setSyncState(synced ? "synced" : "local");
       } catch (e) {
         if (active) setNotice(e instanceof Error ? e.message : "房源读取失败");
       } finally { if (active) setLoading(false); }
@@ -100,13 +101,49 @@ export default function AiRoutePage() {
     return () => { active = false; };
   }, []);
 
-  function save(next: Saved) {
+  async function save(next: Saved) {
+    if (!userId || !storageKey) return false;
+    if (syncing.current) { setNotice("正在同步定位，请稍后再保存。"); return false; }
+    syncing.current = true;
+    setSyncState("syncing");
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      await saveRouteLocations(userId, storageKey, saved, next);
       setSaved(next);
+      setSyncState("synced");
       return true;
-    } catch { setNotice("浏览器无法保存资料，请检查本地储存空间。"); return false; }
+    } catch {
+      setSaved(readLocalRoute(storageKey));
+      setSyncState("local");
+      setNotice("资料已保留在此浏览器，系统会自动重试同步。");
+      return false;
+    } finally { syncing.current = false; }
   }
+  useEffect(() => {
+    if (!userId || !storageKey) return;
+    let active = true;
+    async function refresh() {
+      if (syncing.current || !active) return;
+      syncing.current = true;
+      try {
+        const next = await loadRouteLocations(userId, storageKey);
+        if (active) { setSaved(next); setSyncState("synced"); }
+      } catch {
+        if (active) setSyncState("local");
+      } finally { syncing.current = false; }
+    }
+    const whenVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    window.addEventListener("focus", whenVisible);
+    window.addEventListener("online", whenVisible);
+    document.addEventListener("visibilitychange", whenVisible);
+    const timer = window.setInterval(whenVisible, 120000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", whenVisible);
+      window.removeEventListener("online", whenVisible);
+      document.removeEventListener("visibilitychange", whenVisible);
+      window.clearInterval(timer);
+    };
+  }, [userId, storageKey]);
   const origin = listings.find(x => x.id === selected);
   const points = useMemo(() => {
     const result = { ...saved.points };
@@ -134,10 +171,10 @@ export default function AiRoutePage() {
         Number(b.price != null && b.bedrooms != null) - Number(a.price != null && a.bedrooms != null) || a.distance - b.distance);
   }, [origin, point, points, listings, saved, budget, rooms, furnish]);
 
-  function saveOrigin() {
+  async function saveOrigin() {
     const p = parsePoint(coordinate);
     if (!origin || !p) { setNotice("请输入有效的纬度、经度，或包含坐标的 Google Maps 链接。"); return; }
-    if (save({ ...saved, points: { ...saved.points, [keyFor(origin)]: p } })) {
+    if (await save({ ...saved, points: { ...saved.points, [keyFor(origin)]: p } })) {
       setCoordinate(""); setNotice("已保存此公寓的坐标，同名同地区房源会共用坐标。");
     }
   }
@@ -152,11 +189,11 @@ export default function AiRoutePage() {
         ({ ...b, price: null, bedrooms: null, source: "map" }));
       const merged = new Map(saved.units.map(x => [x.id, x]));
       for (const b of found) if (!merged.has(b.id)) merged.set(b.id, b);
-      if (save({ ...saved, units: [...merged.values()] })) setNotice("地图查询完成，找到 " + found.length + " 个有名称的建筑记录。价格及房数需自行补充。");
+      if (await save({ ...saved, units: [...merged.values()] })) setNotice("地图查询完成，找到 " + found.length + " 个有名称的建筑记录。价格及房数需自行补充。");
     } catch (e) { setNotice(e instanceof Error ? e.message : "地图查询失败，请稍后重试。"); }
     finally { setScanning(false); }
   }
-  function saveUnit() {
+  async function saveUnit() {
     const p = saved.units.find(x => x.id === editing);
     if (!name.trim() || !p || (price && (!Number.isFinite(Number(price)) || Number(price) <= 0))) {
       setNotice("请填写名称、有效坐标和有效租金。"); return;
@@ -164,15 +201,15 @@ export default function AiRoutePage() {
     const old = saved.units.find(x => x.id === editing);
     const unit: NearbyUnit = { id: p.id, name: name.trim(), lat: p.lat, lng: p.lng,
       price: price ? Number(price) : null, bedrooms: bedrooms || null, source: old?.source ?? "manual" };
-    if (save({ ...saved, units: [...saved.units.filter(x => x.id !== unit.id), unit] })) {
+    if (await save({ ...saved, units: [...saved.units.filter(x => x.id !== unit.id), unit] })) {
       setName(""); setPrice(""); setBedrooms(""); setEditing(null); setNotice("附近房源资料已保存。");
     }
   }
-  function saveListingLocation() {
+  async function saveListingLocation() {
     const listing = listings.find(x => x.id === locating);
     const p = parsePoint(locationInput);
     if (!listing || !p) { setNotice("请输入有效坐标或含坐标的 Google Maps 链接。"); return; }
-    if (save({ ...saved, points: { ...saved.points, [keyFor(listing)]: p } })) {
+    if (await save({ ...saved, points: { ...saved.points, [keyFor(listing)]: p } })) {
       setLocating(null); setLocationInput(""); setNotice("定位已保存，符合距离及状态条件的房源会自动显示。");
     }
   }
@@ -190,6 +227,7 @@ export default function AiRoutePage() {
       <p className="mt-2 text-sm text-zinc-400">分析每个公寓 {NEARBY_RADIUS_METERS / 1000} 公里内的租赁选择，按预算、房数和距离筛选后推荐给租客。</p>
     </section>
     {notice && <p role="status" className="rounded-xl bg-zinc-800 p-3 text-sm">{notice}</p>}
+    {!loading && syncState === "local" && <p role="status" className="text-sm text-amber-300">账号定位暂时无法同步，网络恢复后会自动重试。</p>}
     {loading ? <p>正在读取房源…</p> : <>
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
         <h2 className="text-xl font-semibold">1. 搜索房源</h2>
@@ -223,6 +261,8 @@ export default function AiRoutePage() {
           <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · {listings.filter(x => !points[keyFor(x)]).length} 条尚未定位</summary>
           <div className="mt-3 space-y-2">
             <p className="text-xs text-zinc-400">这里只显示尚未定位的房源。已定位房源可通过 Unit 搜索选择后修改坐标。</p>
+            {listings.length > 0 && !listings.some(x => points[keyFor(x)]) &&
+              <p className="text-xs text-amber-300">目前没有找到已保存的定位。若之前在电脑定位，请用原来的浏览器、网站地址和账号打开此页，系统会自动上传旧定位。</p>}
             <input className={field} placeholder="搜索公寓名称，例如 Casa Indah 2" value={unlocatedSearch} onChange={e => setUnlocatedSearch(e.target.value)} />
             {!listings.some(x => !points[keyFor(x)] && (x.condo_name + " " + (x.area ?? "")).toLowerCase().includes(unlocatedSearch.trim().toLowerCase())) &&
               <p className="text-sm text-zinc-400">没有符合条件的未定位房源。</p>}
