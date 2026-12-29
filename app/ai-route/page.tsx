@@ -45,6 +45,8 @@ export default function AiRoutePage() {
   const [saved, setSaved] = useState<Saved>(empty);
   const [storageKey, setStorageKey] = useState("");
   const [selected, setSelected] = useState("");
+  const [mode, setMode] = useState<"ai" | "unit">("ai");
+  const [aiInputTarget, setAiInputTarget] = useState<HTMLDivElement | null>(null);
   const [coordinate, setCoordinate] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -183,13 +185,23 @@ export default function AiRoutePage() {
     </section>
     {notice && <p role="status" className="rounded-xl bg-zinc-800 p-3 text-sm">{notice}</p>}
     {loading ? <p>正在读取房源…</p> : <>
-      <PropertyAssistant listings={listings.map(x => ({ ...x, point: points[keyFor(x)] }))} />
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-        <h2 className="text-xl font-semibold">1. 选择我的 Unit</h2>
-        <UnitPicker value={selected} options={listings.map(x => ({
+        <h2 className="text-xl font-semibold">1. 搜索房源</h2>
+        <div className="flex gap-2" aria-label="搜索方式">
+          <button type="button" aria-pressed={mode === "ai"} className={mode === "ai" ? button : "rounded-xl border border-zinc-700 px-4 py-2 text-sm"} onClick={() => setMode("ai")}>AI 房源助手</button>
+          <button type="button" aria-pressed={mode === "unit"} className={mode === "unit" ? button : "rounded-xl border border-zinc-700 px-4 py-2 text-sm"} onClick={() => setMode("unit")}>Unit 搜索</button>
+        </div>
+        <p className="text-sm text-zinc-400">{mode === "ai" ? "输入租客需求，搜索符合条件的房源。" : "输入公寓名称或地区，选择 Unit 查看附近房源。"}</p>
+        <div ref={setAiInputTarget} hidden={mode !== "ai"} className="space-y-4" />
+        {mode === "unit" && <UnitPicker value={selected} options={listings.map(x => ({
           id: x.id, name: x.condo_name, area: x.area ?? "地区未填",
           price: x.price != null ? rm(x.price) : "价格未填", located: !!points[keyFor(x)],
-        }))} onChange={id => { setSelected(id); setCoordinate(""); setShareText(""); }} />
+        }))} onChange={id => { setSelected(id); setCoordinate(""); setShareText(""); }} />}
+      </section>
+      <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
+        <h2 className="text-xl font-semibold">2. 房源结果</h2>
+        <PropertyAssistant listings={listings.map(x => ({ ...x, point: points[keyFor(x)] }))} inputTarget={aiInputTarget} active={mode === "ai"} />
+        {mode === "unit" && <div className="space-y-3">
         {!listings.length && <Link className="text-cyan-300" href="/listings/new">先新增房源</Link>}
         {origin && <>
           <p className="text-sm text-zinc-400">{point ? "已定位：" + point.lat + ", " + point.lng : "此公寓尚未定位。请在 Google Maps 复制含坐标的链接，或输入纬度, 经度。"}</p>
@@ -201,9 +213,6 @@ export default function AiRoutePage() {
           <div><button className={button} disabled={!point || scanning} onClick={scan}>{scanning ? "正在查询…" : "查找 " + NEARBY_RADIUS_METERS / 1000 + " 公里内的建筑"}</button></div>
           <p className="text-xs text-zinc-400">地图查询使用 OpenStreetMap 数据，建筑记录不代表正在出租。距离为直线距离。</p>
         </>}
-      </section>
-      <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-        <h2 className="text-xl font-semibold">2. 附近推荐</h2>
         <details className="rounded-xl border border-zinc-700 p-3">
           <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · {listings.filter(x => !points[keyFor(x)]).length} 条尚未定位</summary>
           <div className="mt-3 space-y-2">
@@ -265,6 +274,7 @@ export default function AiRoutePage() {
             <button className={button} onClick={async () => { try { await navigator.clipboard.writeText(shareText); setNotice("讯息已复制。"); } catch { setNotice("无法自动复制，请选取讯息手动复制。"); } }}>复制讯息</button>
             <a className={button} target="_blank" rel="noreferrer" href={"https://wa.me/?text=" + encodeURIComponent(shareText)}>打开 WhatsApp</a>
           </div>
+        </div>}
         </div>}
       </section>
       {editing && <section id="unit-editor" className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">

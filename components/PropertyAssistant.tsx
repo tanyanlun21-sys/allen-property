@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { distanceMeters, googleMapsPlace, NEARBY_RADIUS_METERS, parsePoint, type Point } from "@/lib/nearby";
 import { matchesSearchArea, normalizeText, parsePropertyQuery, resolveSearchArea, type SearchListing, type SearchPlace } from "@/lib/propertySearch";
@@ -26,7 +27,9 @@ function walkLink(from: Point, to: Point) {
     encodeURIComponent(from.lat + "," + from.lng) + "&destination=" + encodeURIComponent(to.lat + "," + to.lng);
 }
 
-export default function PropertyAssistant({ listings }: { listings: Row[] }) {
+export default function PropertyAssistant({ listings, inputTarget, active }: {
+  listings: Row[]; inputTarget: HTMLElement | null; active: boolean;
+}) {
   const [text, setText] = useState("");
   const [search, setSearch] = useState<Search | null>(null);
   const [placeId, setPlaceId] = useState("");
@@ -225,11 +228,7 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
     setShare("Hi,\nHere is a property option for you:\n\n" + buildTenantText(x));
   }
 
-  return <section className="space-y-4 rounded-2xl border border-cyan-800/60 bg-zinc-900/70 p-5">
-    <div>
-      <h2 className="mt-1 text-xl font-semibold">AI 房源助手</h2>
-      <p className="text-sm text-zinc-400">用自己的说法输入需求，搜索自己的租赁房源。系统会显示识别出的条件供你核对。</p>
-    </div>
+  const input = <>
     <textarea className={inputClass} rows={5} value={text} disabled={busy} onChange={e => updateText(e.target.value)}
       placeholder={"Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27"} />
     <div className="flex flex-wrap gap-2">
@@ -238,6 +237,11 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("靠近 1 Utama，RM 3000 以下")}>试用地点搜索</button>
       <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27")}>试用租客需求</button>
     </div>
+  </>;
+
+  return <>
+    {active && inputTarget && createPortal(input, inputTarget)}
+    {active && <div className="space-y-4">
     {message && <p role="status" className="rounded-lg bg-zinc-800 p-3 text-sm">{message}</p>}
     {manual && <div className="space-y-2">
       <label className="block text-sm text-zinc-300">输入 {manual.name} 的坐标或包含坐标的 Google Maps 链接
@@ -285,5 +289,6 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
         <a className={btn} target="_blank" rel="noreferrer" href={"https://wa.me/?text=" + encodeURIComponent(share)}>打开 WhatsApp</a>
       </div>}
     </div>}
-  </section>;
+    </div>}
+  </>;
 }
