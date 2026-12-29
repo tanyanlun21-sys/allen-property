@@ -1,6 +1,6 @@
 import type { Point } from "@/lib/nearby";
 
-export type SearchPlace = Point & { id: string; name: string; kind: "rail" | "place"; railType?: "metro" | "lrt" | "ktm" | "rail" };
+export type SearchPlace = Point & { id: string; name: string; kind: "rail" | "place"; railType?: "metro" | "lrt" | "ktm" | "rail" | "monorail" | "erl" | "brt"; line?: string; code?: string; status?: string };
 export type SearchListing = {
   id: string; condo_name: string; area: string | null; type: string; status: string;
   price: number | null; bedrooms: string | number | null; furnish: string | null;
@@ -70,14 +70,14 @@ export function parsePropertyQuery(input: string) {
     input.match(/(?:预算|不超过|低于)\s*[:\-：]?\s*([\d,]+(?:\.\d+)?)\s*(k)?/i);
   const roomMatch = input.match(/(\d+)\s*(?:房|bedrooms?\b|rooms?\b|beds?\b|br\b|bilik\b)/i);
   const walkMatch = input.match(/(\d+)\s*(?:分钟|minutes?\b|mins?\b)/i);
-  const stationMatch = input.match(/\b(MRT|LRT|KTM)[ \t]+([a-z][a-z0-9]*(?:[ \t]+[a-z0-9]+){0,3})/i);
+  const stationMatch = input.match(/\b(MRT|LRT|KTM|MONORAIL|ERL|BRT)[ \t]+([a-z][a-z0-9]*(?:[ \t]+[a-z0-9]+){0,3})/i);
   const stop = /\b(?:near|within|walk|walking|station|stations|fully|partial|budget|below|under|for|with|rent|mrt|lrt|ktm)\b/i;
   const stationName = stationMatch?.[2].split(stop)[0].trim() ?? "";
   const nearMatch = input.match(/(?:靠近|接近|walking distance (?:to|from)\s+|close to\s+|next to\s+|around\s+|near(?:by)?\s+|dekat\s+|berhampiran\s+|berdekatan\s+(?:dengan\s+)?|sekitar\s+)([^，,。;；\n]+)/i) ??
     input.match(/(?:在)?([^，,。;；\n]{2,60}?)附近(?:的)?(?:房源|单位|公寓|房子)?/i);
   const nearName = nearMatch?.[1].split(/\s+(?:walk|walking|RM|MYR|fully|partial|within|budget|bajet|under|below|with|for|move|\d+\s*(?:rooms?|bedrooms?|bilik))\b|走路|步行|附近|预算|房/i)[0]
     .replace(/^(?:我想找|想找|帮我找|找|looking for|find)\s*/i, "").trim() ?? "";
-  const transit = /\b(?:mrt|lrt|ktm|train|rail|subway)\b|地铁|火车站|车站|捷运/i.test(input);
+  const transit = /\b(?:mrt|lrt|ktm|monorail|erl|brt|train|rail|subway|klia (?:transit|ekspres)|(?:kelana jaya|ampang|sri petaling|kajang|putrajaya|shah alam|sunway) line)\b|地铁|火车站|车站|捷运/i.test(input);
   const people = input.match(/\b(\d+)\s*(?:people|persons?|pax)\b/i);
   const tenancy = input.match(/\btenancy\s*[:\-–]?\s*(\d+)\s*(years?|months?)\b/i);
   const area = input.match(/^([a-z][a-z .'-]{1,60}?)\s+area\b/im)?.[1].trim() ?? "";

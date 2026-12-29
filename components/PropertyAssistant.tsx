@@ -8,6 +8,7 @@ import { matchesSearchArea, normalizeText, parsePropertyQuery, resolveSearchArea
 import { bedroomLabel } from "@/lib/listingOptions";
 import { rm } from "@/lib/money";
 import { buildTenantText } from "@/lib/tenantTemplate";
+import { findRailPlaces } from "@/lib/railStations";
 
 type Row = SearchListing & {
   point?: Point; sqft: number | null; bathrooms: number | null; carparks: number | null;
@@ -91,20 +92,7 @@ export default function PropertyAssistant({ listings, inputTarget, active }: {
       } else if (criteria.transit) {
         mode = "rail";
         if (criteria.station && area && normalizeText(criteria.station).includes(normalizeText(area))) area = "";
-        const name = criteria.station.replace(/^(MRT|LRT|KTM)\s+/i, "").trim();
-        const res = await fetch("/api/property-places", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "rail", query: name }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "车站查询失败");
-        places = data.places;
-        if (!name) {
-          const wanted = new Set<string>();
-          if (/\bmrt\b/i.test(text)) wanted.add("metro");
-          if (/\blrt\b/i.test(text)) wanted.add("lrt");
-          if (/\bktm\b/i.test(text)) wanted.add("ktm");
-          if (wanted.size) places = places.filter(p => !p.railType || p.railType === "rail" || wanted.has(p.railType));
-        }
+        places = findRailPlaces(queryText, criteria.station, area, listings);
       } else if (nearArea) {
         area = nearArea;
       } else if (near) {
@@ -138,7 +126,7 @@ export default function PropertyAssistant({ listings, inputTarget, active }: {
         setMessage("请提供要步行前往的车站或地点，例如「靠近 MRT Surian，走路 10 分钟」。"); return;
       }
       if (mode !== "none" && !places.length) {
-        setMessage("没有找到该地点。地图查询目前覆盖巴生谷一带，可尝试完整英文名称。"); return;
+        setMessage(mode === "rail" ? "没有找到符合地区及路线的站点。请确认地区房源已定位，或尝试输入车站名称。" : "没有找到该地点。可尝试完整英文名称。"); return;
       }
       if (mode === "none" && !area && !direct && criteria.budget == null &&
         criteria.rooms == null && !criteria.furnish) {
@@ -261,11 +249,13 @@ export default function PropertyAssistant({ listings, inputTarget, active }: {
       </p>}
       {(search.criteria.people || search.criteria.tenancyMonths) && <p className="text-xs text-zinc-400">入住人数及租期需向业主确认，现有房源资料没有对应的确认字段。</p>}
       {search.mode !== "none" && <>
-        <p className="text-xs text-zinc-400">地点资料 © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p>
+        {search.mode === "rail"
+          ? <p className="text-xs text-zinc-400">车站资料来自 <a className="underline" href="https://developer.data.gov.my/realtime-api/gtfs-static" target="_blank" rel="noreferrer">Prasarana / KTMB · Malaysia Open Data</a> 及 ERL 公开资料。服务状态请向运营商确认。</p>
+          : <p className="text-xs text-zinc-400">地点资料 © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p>}
         <label className="block text-sm text-zinc-300">{search.mode === "rail" ? "目标车站" : "目标地点"}
           <select className={inputClass} value={placeId} onChange={e => { setPlaceId(e.target.value); setWalks({}); setShare(""); }}>
             {search.mode === "rail" && !search.criteria.station && <option value="">每个房源最近的铁路站</option>}
-            {search.places.slice(0, 100).map(p => <option key={p.id} value={p.id}>{p.name}{p.railType === "rail" ? " · 铁路类型待确认" : ""} · {p.lat.toFixed(4)}, {p.lng.toFixed(4)}</option>)}
+            {search.places.map(p => <option key={p.id} value={p.id}>{p.code ? p.code + " · " : ""}{p.name}{p.line ? " · " + p.line : ""}{p.status === "suspended" ? " · 暂停服务" : ""} · {p.lat.toFixed(4)}, {p.lng.toFixed(4)}</option>)}
           </select>
         </label>
         <button className={btn} disabled={walking || !results.length} onClick={checkWalking}>{walking ? "计算中…" : "用 HeiGIT 计算步行时间"}</button>

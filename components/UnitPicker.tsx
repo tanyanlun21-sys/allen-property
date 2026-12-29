@@ -14,13 +14,13 @@ export default function UnitPicker({ options, value, onChange }: {
   const selected = options.find(x => x.id === value);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
+    if (!q) return [];
     const starts = options.filter(x => x.name.toLowerCase().startsWith(q));
     const rest = options.filter(x => !x.name.toLowerCase().startsWith(q) &&
       (x.name + " " + x.area).toLowerCase().includes(q));
     return [...starts, ...rest];
   }, [options, query]);
-  const visible = filtered.slice(0, 100);
+  const visible = filtered;
   const label = (x: UnitOption) => (x.located ? "✓ 已定位" : "○ 未定位") + " · " + x.name + " · " + x.area + " · " + x.price;
   function choose(x: UnitOption) {
     onChange(x.id); setOpen(false); setQuery(""); setActive(0);
@@ -35,11 +35,11 @@ export default function UnitPicker({ options, value, onChange }: {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
   }}>
     <div className="flex items-center rounded-xl border border-zinc-700 bg-zinc-950">
-      <input ref={input} role="combobox" aria-label="搜索并选择我的 Unit" aria-expanded={open} aria-controls="unit-options"
-        aria-autocomplete="list" aria-activedescendant={open && visible[active] ? "unit-option-" + active : undefined}
+      <input ref={input} role="combobox" aria-label="搜索并选择我的 Unit" aria-expanded={open && !!query.trim()} aria-controls="unit-options"
+        aria-autocomplete="list" aria-activedescendant={open && query.trim() && visible[active] ? "unit-option-" + active : undefined}
         className={"min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none " + (selected && !selected.located && !open ? "text-red-400" : "text-white")}
         value={open ? query : selected ? label(selected) : ""}
-        placeholder={open && selected ? label(selected) : "输入公寓名称或地区"}
+        placeholder="输入公寓名称或地区"
         onFocus={show} onClick={() => { if (!open) show(); }}
         onChange={e => { setQuery(e.target.value); setOpen(true); setActive(0); }}
         onKeyDown={e => {
@@ -54,14 +54,13 @@ export default function UnitPicker({ options, value, onChange }: {
           else { input.current?.focus(); show(); }
         }}>{open ? "▴" : "▾"}</button>
     </div>
-    {open && <div id="unit-options" role="listbox" className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 shadow-xl">
+    {open && !!query.trim() && <div id="unit-options" role="listbox" className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 shadow-xl">
       {visible.map((x, i) => <button type="button" role="option" id={"unit-option-" + i} key={x.id}
         aria-selected={x.id === value} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => choose(x)}
         className={"block w-full px-3 py-2 text-left text-sm " + (i === active ? "bg-zinc-800 " : "hover:bg-zinc-800 ") + (x.located ? "text-zinc-100" : "text-red-400")}>
         {label(x)}
       </button>)}
-      {!visible.length && <p className="px-3 py-2 text-sm text-zinc-400">没有匹配的房源</p>}
-      {filtered.length > visible.length && <p className="px-3 py-2 text-xs text-zinc-400">请继续输入以缩小范围</p>}
+      {!visible.length && <p className="px-3 py-2 text-sm text-zinc-400">{query.trim() ? "没有匹配的房源" : "输入公寓名称或地区以显示房源"}</p>}
     </div>}
   </div>;
 }

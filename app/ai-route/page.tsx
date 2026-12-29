@@ -78,14 +78,20 @@ export default function AiRoutePage() {
             if (parsed.points && Array.isArray(parsed.units)) stored = parsed;
           }
         } catch { /* start with empty data */ }
-        const { data, error } = await supabase.from("listings")
-          .select("id,condo_name,area,type,status,price,bedrooms,sqft,bathrooms,carparks,furnish,available_from,raw_text")
-          .eq("user_id", auth.user.id).order("condo_name");
-        if (error) throw new Error(error.message);
+        const rows: Listing[] = [];
+        const pageSize = 1000;
+        for (let start = 0; ;) {
+          const { data, error } = await supabase.from("listings")
+            .select("id,condo_name,area,type,status,price,bedrooms,sqft,bathrooms,carparks,furnish,available_from,raw_text")
+            .eq("user_id", auth.user.id).order("condo_name").order("id").range(start, start + pageSize - 1);
+          if (error) throw new Error(error.message);
+          const page = (data ?? []) as Listing[];
+          rows.push(...page);
+          if (!page.length || !active) break;
+          start += page.length;
+        }
         if (!active) return;
-        const rows = (data ?? []) as Listing[];
         setListings(rows); setSaved(stored); setStorageKey(key);
-        setSelected(rows[0]?.id ?? "");
       } catch (e) {
         if (active) setNotice(e instanceof Error ? e.message : "房源读取失败");
       } finally { if (active) setLoading(false); }
@@ -216,9 +222,11 @@ export default function AiRoutePage() {
         <details className="rounded-xl border border-zinc-700 p-3">
           <summary className="cursor-pointer text-sm text-zinc-300">检查房源定位 · {listings.filter(x => !points[keyFor(x)]).length} 条尚未定位</summary>
           <div className="mt-3 space-y-2">
-            <p className="text-xs text-zinc-400">搜索房源查看坐标、距离和状态。可以重新保存坐标，距离按直线计算。</p>
+            <p className="text-xs text-zinc-400">这里只显示尚未定位的房源。已定位房源可通过 Unit 搜索选择后修改坐标。</p>
             <input className={field} placeholder="搜索公寓名称，例如 Casa Indah 2" value={unlocatedSearch} onChange={e => setUnlocatedSearch(e.target.value)} />
-            {listings.filter(x => (x.condo_name + " " + (x.area ?? "")).toLowerCase().includes(unlocatedSearch.trim().toLowerCase())).map(x =>
+            {!listings.some(x => !points[keyFor(x)] && (x.condo_name + " " + (x.area ?? "")).toLowerCase().includes(unlocatedSearch.trim().toLowerCase())) &&
+              <p className="text-sm text-zinc-400">没有符合条件的未定位房源。</p>}
+            {listings.filter(x => !points[keyFor(x)] && (x.condo_name + " " + (x.area ?? "")).toLowerCase().includes(unlocatedSearch.trim().toLowerCase())).map(x =>
               <div key={x.id} className="space-y-2 rounded-lg bg-zinc-950 p-3">
                 <div className="flex flex-wrap items-center gap-3 text-sm">
                   <Link className="text-cyan-300 hover:underline" href={"/listings/" + encodeURIComponent(x.id)}>{x.condo_name}</Link>
@@ -244,7 +252,8 @@ export default function AiRoutePage() {
             <option value="Partial">Partial</option>
           </select>
         </div>
-        {!point && <p className="text-sm text-zinc-400">请先为所选公寓保存坐标。</p>}
+        {!origin && <p className="text-sm text-zinc-400">请在上方输入名称或地区，选择一个 Unit。</p>}
+        {origin && !point && <p className="text-sm text-zinc-400">请先为所选公寓保存坐标。</p>}
         {point && !options.length && <p className="text-sm text-zinc-400">暂无符合条件的记录。可查询地图、补充附近房源，或放宽筛选。</p>}
         {options.map(x => <article key={x.id} className={"flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-4" + (x.listing && unavailableStatus(x.listing) ? " grayscale opacity-55" : "")}>
           <div>
