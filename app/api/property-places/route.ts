@@ -5,22 +5,37 @@ const cache = new Map<string, { expires: number; places: SearchPlace[] }>();
 const pending = new Map<string, Promise<SearchPlace[]>>();
 const bounds = "(2.6,101.2,3.5,102.0)";
 
+async function queryOverpass(dataQuery: string) {
+  const endpoints = process.env.OVERPASS_API_URL
+    ? [process.env.OVERPASS_API_URL]
+    : ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"];
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "User-Agent": "AllenPropertyCRM/1.0 (https://github.com/tanyanlun21-sys/allen-property)" },
+        body: new URLSearchParams({ data: dataQuery }),
+        signal: AbortSignal.timeout(18000), cache: "no-store",
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (!data.remark && Array.isArray(data.elements)) return data;
+    } catch { /* Try the next available map service. */ }
+  }
+  throw new Error("Map service unavailable");
+}
+
 async function findPlaces(kind: "rail" | "place", query: string): Promise<SearchPlace[]> {
-  const escaped = query.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&");
-  const nameFilter = query ? '["name"~' + JSON.stringify(escaped) + ',i]' : "";
+  const words = query.split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"));
+  const escaped = words.length === 2 ? "(" + words.join(".*") + "|" + [...words].reverse().join(".*") + ")" : words.join(".*");
   const selectors = kind === "rail"
     ? ['["railway"="station"]', '["railway"="halt"]']
-    : ['["building"]', '["amenity"]', '["shop"="mall"]', '["leisure"]', '["office"]'];
+    : [""];
   const dataQuery = "[out:json][timeout:25];(" +
-    selectors.map(s => "nwr" + s + nameFilter + bounds + ";").join("") +
+    selectors.flatMap(s => (kind === "place" ? ["name", "name:en", "alt_name"] : ["name"])
+      .map(tag => "nwr" + s + (query ? '["' + tag + '"~' + JSON.stringify(escaped) + ',i]' : "") + bounds + ";")).join("") +
     ");out center 1000;";
-  const res = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST", body: new URLSearchParams({ data: dataQuery }),
-    signal: AbortSignal.timeout(35000), cache: "no-store",
-  });
-  if (!res.ok) throw new Error("Map service unavailable");
-  const data = await res.json();
-  if (data.remark) throw new Error("Incomplete map response");
+  const data = await queryOverpass(dataQuery);
   const seen = new Set<string>();
   return (data.elements ?? []).flatMap((x: {
     type: string; id: number; lat?: number; lon?: number;

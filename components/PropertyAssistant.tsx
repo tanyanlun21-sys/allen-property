@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { distanceMeters, NEARBY_RADIUS_METERS, type Point } from "@/lib/nearby";
+import { distanceMeters, NEARBY_RADIUS_METERS, parsePoint, type Point } from "@/lib/nearby";
 import { matchesSearchArea, normalizeText, parsePropertyQuery, resolveSearchArea, type SearchListing, type SearchPlace } from "@/lib/propertySearch";
 import { bedroomLabel } from "@/lib/listingOptions";
 import { rm } from "@/lib/money";
@@ -36,15 +36,17 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
   const [walks, setWalks] = useState<Record<string, Walk>>({});
   const [share, setShare] = useState("");
   const [parser, setParser] = useState<"basic" | "local">("basic");
+  const [manual, setManual] = useState<{ criteria: Criteria; area: string; name: string } | null>(null);
+  const [coordinates, setCoordinates] = useState("");
   const chosen = search?.places.find(p => p.id === placeId);
 
   function updateText(value: string) {
-    setText(value); setSearch(null); setMessage(""); setShare(""); setWalks({}); setPlaceId("");
+    setText(value); setSearch(null); setMessage(""); setShare(""); setWalks({}); setPlaceId(""); setManual(null); setCoordinates("");
   }
 
   async function runSearch() {
     if (!text.trim()) { setMessage("请先输入租客需求。"); return; }
-    setBusy(true); setMessage(""); setWalks({}); setShare(""); setSearch(null); setPlaceId("");
+    setBusy(true); setMessage(""); setWalks({}); setShare(""); setSearch(null); setPlaceId(""); setManual(null); setCoordinates("");
     let criteria = parsePropertyQuery(text);
     setParser("basic");
     try {
@@ -97,13 +99,19 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
         if (own?.point) {
           places = [{ id: "listing-" + own.id, name: own.condo_name, ...own.point, kind: "place" }];
         } else {
-          const res = await fetch("/api/property-places", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind: "place", query: criteria.nearName }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error ?? "地点查询失败");
-          places = data.places;
+          if (!criteria.area && area && near.includes(normalizeText(area))) area = "";
+          try {
+            const res = await fetch("/api/property-places", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ kind: "place", query: criteria.nearName }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.places?.length) throw new Error("地点查询失败");
+            places = data.places;
+          } catch {
+            setMessage("地图暂时无法找到该地点。你可以填写地点坐标继续搜索。");
+            setManual({ criteria, area, name: criteria.nearName }); return;
+          }
         }
         if (own && area && normalizeText(own.area ?? "") === normalizeText(area)) area = "";
       } else if (!area) {
@@ -127,6 +135,15 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       if (mode === "place" || criteria.station) setPlaceId(places[0]?.id ?? "");
     } catch (e) { setMessage(e instanceof Error ? e.message : "搜索失败，请重试。"); }
     finally { setBusy(false); }
+  }
+
+  function searchWithCoordinates() {
+    if (!manual) return;
+    const point = parsePoint(coordinates);
+    if (!point) { setMessage("请输入有效坐标，例如 3.12345, 101.67890，或包含坐标的 Google Maps 链接。"); return; }
+    const place: SearchPlace = { id: "manual", name: manual.name, kind: "place", ...point };
+    setSearch({ criteria: manual.criteria, area: manual.area, direct: "", mode: "place", places: [place] });
+    setPlaceId(place.id); setManual(null); setMessage("");
   }
 
   const results = useMemo(() => {
@@ -211,6 +228,12 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       <button className="rounded-xl border border-zinc-700 px-3 py-2 text-sm" disabled={busy} onClick={() => updateText("Sentul Area\nNear Mrt\n3room\nbudget 1500\nmove in Jan27")}>试用租客需求</button>
     </div>
     {message && <p role="status" className="rounded-lg bg-zinc-800 p-3 text-sm">{message}</p>}
+    {manual && <div className="space-y-2">
+      <label className="block text-sm text-zinc-300">输入 {manual.name} 的坐标或包含坐标的 Google Maps 链接
+        <input className={inputClass} value={coordinates} onChange={e => setCoordinates(e.target.value)} placeholder="纬度, 经度" />
+      </label>
+      <button className={btn} onClick={searchWithCoordinates}>用坐标搜索</button>
+    </div>}
     {search && <div className="space-y-3">
       <p className="text-xs text-cyan-300">{parser === "local" ? "本地 AI 解析" : "基础解析"} · 请核对以下条件</p>
       <p className="text-sm text-zinc-400">匹配条件 · {search.area || "不限地区"} · {search.criteria.budgetMin != null && search.criteria.budget != null ? rm(search.criteria.budgetMin) + " – " + rm(search.criteria.budget) : search.criteria.budget != null ? rm(search.criteria.budget) : "不限预算"} · {search.criteria.roomsMin != null && search.criteria.rooms != null ? bedroomLabel(search.criteria.roomsMin) + "–" + bedroomLabel(search.criteria.rooms) + " 房" : search.criteria.rooms == null ? "不限房数" : bedroomLabel(search.criteria.rooms)} · {search.criteria.furnish || "不限家具"}</p>
@@ -223,6 +246,7 @@ export default function PropertyAssistant({ listings }: { listings: Row[] }) {
       </p>}
       {(search.criteria.people || search.criteria.tenancyMonths) && <p className="text-xs text-zinc-400">入住人数及租期需向业主确认，现有房源资料没有对应的确认字段。</p>}
       {search.mode !== "none" && <>
+        <p className="text-xs text-zinc-400">地点资料 © <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p>
         <label className="block text-sm text-zinc-300">{search.mode === "rail" ? "目标车站" : "目标地点"}
           <select className={inputClass} value={placeId} onChange={e => { setPlaceId(e.target.value); setWalks({}); setShare(""); }}>
             {search.mode === "rail" && !search.criteria.station && <option value="">每个房源最近的铁路站</option>}
