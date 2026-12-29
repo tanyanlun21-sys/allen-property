@@ -7,6 +7,7 @@ import { distanceMeters, parsePoint, NEARBY_RADIUS_METERS, type Point, type Near
 import { buildTenantText } from "@/lib/tenantTemplate";
 import { rm } from "@/lib/money";
 import { bedroomLabel } from "@/lib/listingOptions";
+import PropertyAssistant from "@/components/PropertyAssistant";
 
 type Listing = {
   id: string; condo_name: string; area: string | null; type: string; status: string;
@@ -181,6 +182,7 @@ export default function AiRoutePage() {
     </section>
     {notice && <p role="status" className="rounded-xl bg-zinc-800 p-3 text-sm">{notice}</p>}
     {loading ? <p>正在读取房源…</p> : <>
+      <PropertyAssistant listings={listings.map(x => ({ ...x, point: points[keyFor(x)] }))} />
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
         <h2 className="text-xl font-semibold">1. 选择我的 Unit</h2>
         <select className={field} style={origin && !point ? { color: "#f87171" } : undefined} value={selected} onChange={e => { setSelected(e.target.value); setCoordinate(""); setShareText(""); }}>
